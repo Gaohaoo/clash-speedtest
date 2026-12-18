@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Test / cache
+.pytest_cache/
+.coverage
+
+# Build artifacts
+build/
+dist/
+ClashSpeedtest_Portable/
+
+# Runtime logs & backups
+server.log
+*.log
+*.bak_speedtest
+*.tmp_speedtest
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

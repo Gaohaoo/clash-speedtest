@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clash 订阅节点测速</title>
+  <style>
+    :root {
+      --bg: #f5f7fb; --card: #ffffff; --text: #1e293b; --muted: #64748b;
+      --border: #e2e8f0; --primary: #2563eb; --primary-hover: #1d4ed8;
+      --green: #16a34a; --yellow: #d97706; --red: #dc2626; --row-hover: #f8fafc;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a; --card: #1e293b; --text: #f1f5f9; --muted: #94a3b8;
+        --border: #334155; --primary: #3b82f6; --primary-hover: #60a5fa;
+        --green: #4ade80; --yellow: #fbbf24; --red: #f87171; --row-hover: #263449;
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    h1 { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .badge { font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 20px; background: rgba(37,99,235,.12); color: var(--primary); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+    .controls { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .tabs { display: inline-flex; background: var(--bg); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+    .tab { padding: 6px 14px; border: none; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; border-radius: 6px; font-weight: 500; }
+    .tab.active { background: var(--card); color: var(--primary); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+    select, input[type="text"], input[type="url"] { flex: 1; min-width: 220px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 14px; outline: none; }
+    select:focus, input:focus { border-color: var(--primary); }
+    label.field { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+    .btn { padding: 9px 20px; border-radius: 8px; border: 1px solid transparent; font-size: 14px; font-weight: 600; cursor: pointer; transition: all .15s; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-primary:disabled { opacity: .55; cursor: not-allowed; }
+    .btn-ghost { background: transparent; border-color: var(--border); color: var(--text); }
+    .btn-ghost:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+    .status-bar { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin-top: 14px; }
+    .spinner { width: 15px; height: 15px; border: 2px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; display: none; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+    .stat .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .stat .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .stat .sub { font-size: 12px; color: var(--muted); margin-left: 4px; font-weight: 400; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; padding: 11px 12px; color: var(--muted); font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--border); white-space: nowrap; cursor: pointer; user-select: none; }
+    th:hover { color: var(--primary); }
+    td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--row-hover); }
+    .node-name { font-weight: 600; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    tr.active-node-row { background: rgba(22, 163, 74, .08); }
+    .active-tag { font-size: 11px; color: var(--green); background: rgba(22, 163, 74, .14); padding: 1px 6px; border-radius: 4px; margin-left: 6px; font-weight: 600; }
+    .proto { font-size: 11px; color: var(--muted); text-transform: uppercase; background: var(--bg); padding: 2px 6px; border-radius: 4px; }
+    .speed-good { color: var(--green); font-weight: 700; }
+    .speed-mid { color: var(--primary); font-weight: 600; }
+    .speed-low { color: var(--yellow); font-weight: 600; }
+    .speed-bad { color: var(--red); font-weight: 500; }
+    .progress-wrap { width: 130px; height: 6px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+    .progress-bar { height: 100%; background: var(--primary); width: 0%; transition: width .25s; }
+    .empty { text-align: center; padding: 48px 20px; color: var(--muted); font-size: 14px; }
+    .table-scroll { overflow-x: auto; }
+    #toastWrap { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; max-width: 380px; }
+    .toast { padding: 13px 18px; border-radius: 10px; color: #fff; font-size: 14px; line-height: 1.5; box-shadow: 0 6px 20px rgba(0,0,0,.18); animation: slideIn .25s ease-out; word-break: break-all; }
+    .toast-success { background: #16a34a; }
+    .toast-error { background: #dc2626; }
+    .toast-info { background: #2563eb; }
+    @keyframes slideIn { from { transform: translateX(30px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @media (max-width: 640px) { .node-name { max-width: 160px; } .hide-mobile { display: none; } }
+  </style>
+</head>
+<body>
+  <div id="toastWrap"></div>
+  <div class="container">
+    <header>
+      <h1>⚡ Clash 订阅节点测速 <span class="badge">本地 mihomo 并发引擎</span></h1>
+      <button class="btn btn-ghost" id="exportBtn" disabled>导出 CSV</button>
+    </header>
+
+    <section class="card controls">
+      <div class="row">
+        <div class="tabs">
+          <button class="tab active" data-src="verge">Clash Verge 订阅</button>
+          <button class="tab" data-src="url">订阅链接</button>
+          <button class="tab" data-src="file">本地文件</button>
+        </div>
+        <select id="vergeSelect" style="flex:2"></select>
+        <input type="url" id="urlInput" placeholder="粘贴 Clash / mihomo 订阅链接" style="flex:2; display:none">
+        <input type="text" id="fileInput" placeholder="本地 Clash YAML 文件绝对路径" style="flex:2; display:none">
+      </div>
+      <div class="row">
+        <label class="field">测速强度
+          <select id="profileSelect" style="flex:0 1 190px; min-width:160px">
+            <option value="fast">快速 (3MB / 8秒)</option>
+            <option value="standard">标准 (8MB / 8秒)</option>
+            <option value="deep">深度 (20MB / 8秒)</option>
+          </select>
+        </label>
+        <label class="field"><input type="checkbox" id="skipDelay"> 跳过延迟测试</label>
+        <div style="flex:1"></div>
+        <button class="btn btn-ghost" id="updateBtn">🔄 更新订阅</button>
+        <button class="btn btn-ghost" id="stopBtn" disabled>停止</button>
+        <button class="btn btn-primary" id="startBtn">▶ 开始测速</button>
+      </div>
+      <div class="status-bar">
+        <div class="spinner" id="spinner"></div>
+        <span id="statusText">就绪：选择订阅后点击开始测速（所有节点将同时并发测速）</span>
+      </div>
+    </section>
+
+    <section class="stats">
+      <div class="stat"><div class="label">节点总数</div><div class="value" id="statTotal">0</div></div>
+      <div class="stat"><div class="label">可用节点</div><div class="value" id="statSuccess" style="color:var(--green)">0</div></div>
+      <div class="stat"><div class="label">最高速度</div><div class="value" id="statMax">--<span class="sub">MB/s</span></div></div>
+      <div class="stat"><div class="label">平均速度</div><div class="value" id="statAvg">--<span class="sub">MB/s</span></div></div>
+      <div class="stat"><div class="label">测速耗时</div><div class="value" id="statTime">--<span class="sub">秒</span></div></div>
+    </section>
+
+    <section class="card" style="padding: 8px 12px">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:48px">#</th>
+              <th>节点名称</th>
+              <th class="hide-mobile">协议</th>
+              <th data-sort="delay">延迟 (ms)</th>
+              <th>峰值速度</th>
+              <th data-sort="speed">平均速度</th>
+              <th class="hide-mobile">下载进度</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="tbody">
+            <tr><td colspan="9" class="empty">暂无数据，点击上方「开始测速」</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let source = 'verge';
+    let rows = new Map();
+    let currentSummary = null;
+    let maxBytes = 3 * 1024 * 1024;
+    let eventSource = null;
+    let sortKey = 'speed';
+    let sortDesc = true;
+    let running = false;
+    let activeNodes = new Set();
+    const profileStates = new Map();
+    let profileMaxBytes = { fast: 3 * 1024 * 1024 };
+
+    async function loadSpeedProfiles() {
+      try {
+        const res = await fetch('/api/speedtest/profiles').then(r => r.json());
+        if (!res.success || !res.data.length) return;
+        profileMaxBytes = Object.fromEntries(res.data.map(p => [p.id, p.max_bytes]));
+        const current = $('profileSelect').value;
+        $('profileSelect').innerHTML = res.data.map(p =>
+          `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`
+        ).join('');
+        if (res.data.some(p => p.id === current)) $('profileSelect').value = current;
+      } catch (e) { console.debug('加载测速档位失败', e); }
+    }
+
+    document.querySelectorAll('.tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        source = btn.dataset.src;
+        $('vergeSelect').style.display = source === 'verge' ? '' : 'none';
+        $('urlInput').style.display = source === 'url' ? '' : 'none';
+        $('fileInput').style.display = source === 'file' ? '' : 'none';
+        if (source !== 'verge') resetView();
+      });
+    });
+
+    $('vergeSelect').addEventListener('change', () => onProfileChanged());
+
+    document.querySelectorAll('th[data-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        sortDesc = sortKey === key ? !sortDesc : true;
+        sortKey = key;
+        renderTable();
+      });
+    });
+
+    async function loadSubscriptions(autoLoad = true) {
+      try {
+        const prev = $('vergeSelect').value;
+        const res = await fetch('/api/subscriptions').then(r => r.json());
+        const list = res.data || [];
+        $('vergeSelect').innerHTML = list.length
+          ? list.map(p => `<option value="${escapeHtml(p.file_path)}">${escapeHtml(p.name)}${formatUsage(p)}${p.is_current ? '（当前使用）' : ''}</option>`).join('')
+          : '<option value="">未找到 Clash Verge 订阅</option>';
+        if (prev && list.some(p => p.file_path === prev)) $('vergeSelect').value = prev;
+        if (autoLoad && list.length) await onProfileChanged();
+      } catch (e) {
+        $('statusText').textContent = '读取本地订阅失败: ' + e.message;
+        showToast('读取本地订阅失败: ' + e.message, 'error');
+      }
+    }
+
+    function showToast(message, type = 'info') {
+      const el = document.createElement('div');
+      el.className = `toast toast-${type}`;
+      el.textContent = message;
+      $('toastWrap').appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 300); }, type === 'error' ? 6000 : 4500);
+    }
+
+    function saveCurrentState() {
+      const key = $('vergeSelect').value;
+      if (key) profileStates.set(key, { rows, summary: currentSummary, statusText: $('statusText').textContent });
+    }
+
+    function resetView() {
+      if (eventSource) { eventSource.close(); eventSource = null; }
+      rows = new Map();
+      currentSummary = null;
+      $('tbody').innerHTML = '<tr><td colspan="9" class="empty">暂无数据，点击上方「开始测速」</td></tr>';
+      updateStats({ total: 0, success: 0 });
+      $('statusText').textContent = '就绪：选择订阅后点击开始测速（所有节点将同时并发测速）';
+      setRunning(false);
+    }
+
+    async function onProfileChanged() {
+      saveCurrentState();
+      if (eventSource) { eventSource.close(); eventSource = null; }
+      const key = $('vergeSelect').value;
+      if (!key) return resetView();
+      const cached = profileStates.get(key);
+      rows = cached ? cached.rows : new Map();
+      currentSummary = cached ? cached.summary : null;
+      if (rows.size) renderTable();
+      else $('tbody').innerHTML = '<tr><td colspan="9" class="empty">该订阅尚未测速，点击「开始测速」</td></tr>';
+      updateStats(currentSummary || { total: rows.size, success: [...rows.values()].filter(r => r.status === 'done').length });
+      $('statusText').textContent = cached ? cached.statusText : '就绪：点击「开始测速」';
+      setRunning(false);
+
+      try {
+        const info = await fetch('/api/speedtest/active?file_path=' + encodeURIComponent(key)).then(r => r.json());
+        if (info.data && info.data.task_id) {
+          if (info.data.running) {
+            setRunning(true);
+            $('statusText').textContent = '正在继续显示该订阅的实时测速进度...';
+          }
+          listenStream(info.data.task_id);
+        }
+      } catch (e) { console.debug('查询后台任务失败', e); }
+    }
+
+    function formatUsage(p) {
+      if (!p.total_bytes) return '';
+      const left = Math.max(0, p.total_bytes - p.used_bytes) / 1073741824;
+      return `（剩余 ${left.toFixed(1)} GB）`;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function speedClass(mb) {
+      if (mb >= 10) return 'speed-good';
+      if (mb >= 1) return 'speed-mid';
+      if (mb > 0) return 'speed-low';
+      return 'speed-bad';
+    }
+
+    function setRunning(val) {
+      running = val;
+      $('startBtn').disabled = val;
+      $('stopBtn').disabled = !val;
+      $('exportBtn').disabled = val || rows.size === 0;
+      $('spinner').style.display = val ? 'block' : 'none';
+    }
+
+    $('startBtn').addEventListener('click', async () => {
+      const payload = { source, profile: $('profileSelect').value, skip_delay: $('skipDelay').checked };
+      if (source === 'url') payload.url = $('urlInput').value.trim();
+      else payload.file_path = $('vergeSelect').value || $('fileInput').value.trim();
+      if (source !== 'url' && !payload.file_path) return alert('请选择或填写订阅文件');
+      if (source === 'url' && !payload.url) return alert('请填写订阅链接');
+
+      rows.clear();
+      currentSummary = null;
+      maxBytes = profileMaxBytes[$('profileSelect').value] || profileMaxBytes.fast;
+      updateStats({ total: 0, success: 0 });
+      setRunning(true);
+      $('statusText').textContent = '正在启动独立 mihomo 测速内核...';
+
+      try {
+        const resp = await fetch('/api/speedtest/start', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (!data.success) throw new Error(data.detail || '启动失败');
+        listenStream(data.data.task_id);
+      } catch (e) {
+        $('statusText').textContent = '启动失败: ' + e.message;
+        setRunning(false);
+      }
+    });
+
+    $('updateBtn').addEventListener('click', async () => {
+      const filePath = $('vergeSelect').value;
+      if (source !== 'verge' || !filePath) return alert('请先选择要更新的 Clash Verge 订阅');
+      if (running) return alert('测速进行中，请先停止测速再更新订阅');
+      const name = $('vergeSelect').selectedOptions[0]?.textContent || '当前订阅';
+      if (!confirm(`确定要从订阅链接重新拉取并更新「${name}」吗？`)) return;
+      $('updateBtn').disabled = true;
+      $('statusText').textContent = `正在拉取并更新「${name}」...`;
+      try {
+        const resp = await fetch('/api/subscriptions/update', {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ file_path: filePath })
+        }).then(r => r.json());
+        if (!resp.success) throw new Error(resp.detail || '更新失败');
+        const info = resp.data;
+        profileStates.delete(filePath);
+        const left = info.total_bytes ? `，剩余 ${(Math.max(0, info.total_bytes - info.used_bytes) / 1073741824).toFixed(1)} GB` : '';
+        const msg = `订阅「${info.name}」已更新：${info.node_count} 个节点${left}${info.reloaded ? '（已热重载 Clash）' : ''}`;
+        if (info.warning) {
+          $('statusText').textContent = '⚠️ ' + info.warning;
+          showToast(info.warning, 'error');
+        } else {
+          $('statusText').textContent = '✅ ' + msg;
+          showToast(msg, 'success');
+        }
+        await loadSubscriptions(false);
+        await onProfileChanged();
+        $('statusText').textContent = '✅ ' + msg;
+      } catch (e) {
+        $('statusText').textContent = '更新失败: ' + e.message;
+        showToast('更新订阅失败: ' + e.message, 'error');
+      } finally {
+        $('updateBtn').disabled = false;
+      }
+    });
+
+    $('stopBtn').addEventListener('click', () => {
+      if (eventSource) {
+        fetch(`/api/speedtest/stop/${eventSource.taskId}`, { method: 'POST' });
+      }
+    });
+
+    function listenStream(taskId) {
+      if (eventSource) eventSource.close();
+      eventSource = new EventSource(`/api/speedtest/stream/${taskId}`);
+      eventSource.taskId = taskId;
+      eventSource.onmessage = (msg) => {
+        const ev = JSON.parse(msg.data);
+        handleEvent(ev);
+      };
+      eventSource.onerror = () => {
+        if (running) {
+          $('statusText').textContent = '连接已断开';
+          setRunning(false);
+        }
+      };
+    }
+
+    function handleEvent(ev) {
+      if (ev.type === 'init') {
+        ev.nodes.forEach(n => rows.set(n.index, { ...n, status: 'pending' }));
+        $('statTotal').textContent = rows.size;
+        renderTable();
+      } else if (ev.type === 'phase') {
+        $('statusText').textContent = ev.message;
+      } else if (ev.type === 'delays') {
+        ev.delays.forEach(d => {
+          const row = rows.get(d.index);
+          if (row) row.delay = d.delay_ms;
+        });
+        renderTable();
+      } else if (ev.type === 'node_start') {
+        const row = rows.get(ev.index) || { index: ev.index, name: '节点 ' + (ev.index + 1) };
+        row.status = 'testing';
+        row.liveSpeed = 0;
+        rows.set(ev.index, row);
+        $('statusText').textContent = `正在并发测速中（已完成 ${[...rows.values()].filter(r => r.status === 'done' || r.status === 'error' || r.status === 'timeout').length} / ${rows.size}）`;
+      } else if (ev.type === 'progress') {
+        const row = rows.get(ev.index);
+        if (row) {
+          row.liveSpeed = ev.bytes_per_sec / 1048576;
+          row.totalBytes = ev.total_bytes;
+          updateRow(row);
+        }
+      } else if (ev.type === 'node_done') {
+        const r = ev.result;
+        rows.set(r.index, { ...r, liveSpeed: r.peak_mb_per_sec || r.avg_mb_per_sec });
+        updateRow(rows.get(r.index));
+        $('statusText').textContent = `正在并发测速中（已完成 ${[...rows.values()].filter(x => x.status === 'done' || x.status === 'error' || x.status === 'timeout').length} / ${rows.size}）`;
+      } else if (ev.type === 'finished') {
+        currentSummary = ev.summary;
+        updateStats(ev.summary);
+        $('statusText').textContent = `✅ 测速完成！${ev.summary.success}/${ev.summary.total} 个节点可用，总耗时 ${ev.summary.elapsed_sec} 秒`;
+        if (eventSource) eventSource.close();
+        setRunning(false);
+        renderTable();
+        saveCurrentState();
+      } else if (ev.type === 'stopped' || ev.type === 'error') {
+        $('statusText').textContent = ev.message;
+        if (eventSource) eventSource.close();
+        setRunning(false);
+      }
+    }
+
+    function updateStats(s) {
+      $('statTotal').textContent = s.total ?? rows.size;
+      $('statSuccess').textContent = s.success ?? 0;
+      $('statMax').innerHTML = (s.max_mb_per_sec ?? '--') + '<span class="sub">MB/s</span>';
+      $('statAvg').innerHTML = (s.avg_mb_per_sec ?? '--') + '<span class="sub">MB/s</span>';
+      $('statTime').innerHTML = (s.elapsed_sec ?? '--') + '<span class="sub">秒</span>';
+    }
+
+    function rowHtml(r, rank) {
+      const delay = r.delay > 0 ? r.delay : '<span style="color:var(--muted)">--</span>';
+      const avg = r.avg_mb_per_sec > 0 ? r.avg_mb_per_sec.toFixed(2) : '--';
+      const mbps = r.avg_bytes_per_sec > 0 ? (r.avg_bytes_per_sec * 8 / 1048576).toFixed(0) : '--';
+      const peak = (r.peak_mb_per_sec || 0) > 0 ? r.peak_mb_per_sec.toFixed(2) : avg;
+      const live = r.status === 'testing' ? (r.liveSpeed || 0).toFixed(2) + ' MB/s' : (peak !== '--' ? peak + ' MB/s' : '--');
+      const pct = Math.min(100, (((r.total_bytes || r.totalBytes) || 0) / maxBytes) * 100);
+      const statusMap = { pending: '等待中', testing: '测速中…', done: '完成', timeout: '无数据', error: '失败' };
+      const st = statusMap[r.status] || r.status || '等待中';
+      const stCls = r.status === 'done' ? 'speed-good' : (r.status === 'error' || r.status === 'timeout' ? 'speed-bad' : '');
+      const errTitle = r.error_message ? ` title="${escapeHtml(r.error_message)}"` : '';
+      const isActive = activeNodes.has(r.name);
+      const action = isActive
+        ? '<span class="active-tag">● 使用中</span>'
+        : (r.status === 'done' ? `<button class="btn btn-ghost switch-btn" data-node="${escapeHtml(r.name)}" style="padding:4px 10px;font-size:12px">切换</button>` : '');
+      return `<tr class="${isActive ? 'active-node-row' : ''}">
+        <td>${rank}</td>
+        <td class="node-name" style="${isActive ? 'color:var(--green);font-weight:700' : ''}" title="${escapeHtml(r.name)}">${isActive ? '● ' : ''}${escapeHtml(r.name)}</td>
+        <td class="hide-mobile"><span class="proto">${escapeHtml(r.proto || 'proxy')}</span></td>
+        <td>${delay}</td>
+        <td class="${speedClass(r.liveSpeed || 0)}">${live}</td>
+        <td class="${speedClass(r.avg_mb_per_sec || 0)}">${avg} <span class="sub" style="color:var(--muted);font-size:11px">${avg !== '--' ? mbps + ' Mbps' : ''}</span></td>
+        <td class="hide-mobile"><div class="progress-wrap"><div class="progress-bar" style="width:${pct}%"></div></div></td>
+        <td class="${stCls}"${errTitle}>${st}${r.status === 'error' && r.error_message ? ' ⓘ' : ''}</td>
+        <td>${action}</td>
+      </tr>`;
+    }
+
+    $('tbody').addEventListener('click', (e) => {
+      if (e.target.classList.contains('switch-btn')) switchNode(e.target.dataset.node);
+    });
+
+    async function loadActiveNodes() {
+      try {
+        const res = await fetch('/api/clash/active-nodes').then(r => r.json());
+        if (res.success) {
+          activeNodes = new Set(res.data);
+          if (rows.size) renderTable();
+        }
+      } catch (e) { console.debug('获取当前使用节点失败', e); }
+    }
+
+    async function switchNode(nodeName) {
+      const filePath = source === 'verge' ? $('vergeSelect').value : $('fileInput').value.trim();
+      if (!filePath) return alert('请先在左侧选择该节点所属的本地订阅');
+      const profileName = $('vergeSelect').selectedOptions[0]?.textContent || '目标订阅';
+      if (!confirm(`确定要将 Clash 切换到「${profileName}」的节点「${nodeName}」吗？`)) return;
+      try {
+        $('statusText').textContent = `正在切换节点：${nodeName}...`;
+        const resp = await fetch('/api/clash/switch', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ file_path: filePath, node_name: nodeName })
+        }).then(r => r.json());
+        if (!resp.success) throw new Error(resp.detail || '切换失败');
+        const msg = `已切换：代理组「${resp.data.group}」→ 节点「${resp.data.node}」`;
+        $('statusText').textContent = '✅ ' + msg;
+        showToast(msg, 'success');
+        await loadSubscriptions(false);
+        $('vergeSelect').value = filePath;
+        saveCurrentState();
+        await loadActiveNodes();
+      } catch (e) {
+        $('statusText').textContent = '切换失败: ' + e.message;
+        showToast('切换节点失败: ' + e.message, 'error');
+      }
+    }
+
+    function updateRow(row) {
+      const arr = [...rows.values()];
+      if (arr.length === 1 && $('tbody').querySelector('.empty')) $('tbody').innerHTML = '';
+      const existing = document.getElementById('row-' + row.index);
+      if (existing) {
+        const rank = existing.cells[0].textContent;
+        const tmp = document.createElement('tbody');
+        tmp.innerHTML = rowHtml(row, rank);
+        const newTr = tmp.firstElementChild;
+        newTr.id = 'row-' + row.index;
+        existing.replaceWith(newTr);
+      } else {
+        renderTable();
+      }
+    }
+
+    function renderTable() {
+      if (!rows.size) return;
+      const arr = [...rows.values()].sort((a, b) => {
+        const va = sortKey === 'delay' ? (a.delay || 99999) : (a.avg_mb_per_sec || 0);
+        const vb = sortKey === 'delay' ? (b.delay || 99999) : (b.avg_mb_per_sec || 0);
+        return sortDesc ? vb - va : va - vb;
+      });
+      $('tbody').innerHTML = arr.map((r, i) => rowHtml(r, r.avg_mb_per_sec > 0 ? i + 1 : '-')).join('');
+      $('tbody').querySelectorAll('tr').forEach((tr, i) => tr.id = 'row-' + arr[i].index);
+    }
+
+    $('exportBtn').addEventListener('click', () => {
+      const lines = ['Rank,Name,Delay(ms),PeakSpeed(MB/s),AvgSpeed(MB/s),AvgSpeed(Mbps),Downloaded(MB),Status'];
+      [...rows.values()].sort((a, b) => (b.avg_mb_per_sec || 0) - (a.avg_mb_per_sec || 0)).forEach((r, i) => {
+        lines.push([i + 1, `"${String(r.name).replace(/"/g, '""')}"`, r.delay || '', r.peak_mb_per_sec || 0, r.avg_mb_per_sec || 0,
+          r.avg_bytes_per_sec ? (r.avg_bytes_per_sec * 8 / 1048576).toFixed(1) : 0,
+          ((r.total_bytes || 0) / 1048576).toFixed(2), r.status].join(','));
+      });
+      const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `clash_speedtest_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
+      a.click();
+    });
+
+    loadSpeedProfiles();
+    loadSubscriptions();
+    loadActiveNodes();
+  </script>
+</body>
+</html>
